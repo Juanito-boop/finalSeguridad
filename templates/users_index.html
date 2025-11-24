@@ -1,0 +1,304 @@
+{% extends "base.html" %}
+{% block title %}Usuarios{% endblock %}
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-lg-10">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+      <h3 class="m-0">Usuarios</h3>
+      <a class="btn btn-primary" href="{{ url_for('users_create') }}">Nuevo usuario</a>
+    </div>
+
+    <form class="row g-2 mb-3" method="get" action="{{ url_for('users_index') }}">
+      <div class="col-sm-8 col-md-6">
+        <input class="form-control" type="search" name="q"
+              placeholder="Buscar por usuario, identificación o correo"
+              value="{{ q or '' }}">
+      </div>
+      <div class="col-auto">
+        <button class="btn btn-outline-secondary" type="submit">Buscar</button>
+      </div>
+      {% if q %}
+      <div class="col-auto">
+        <a class="btn btn-outline-danger" href="{{ url_for('users_index') }}">Limpiar</a>
+      </div>
+      {% endif %}
+    </form>
+
+    <div class="card shadow-sm">
+      <div class="card-body p-0">
+        <div class="table-responsive">
+          <table class="table table-striped align-middle m-0">
+            <thead class="table-light">
+              <tr>
+                <th>#</th>
+                <th>Identificación</th>
+                <th>Usuario</th>
+                <th>Correo</th>
+                <th>Rol</th>
+                <th class="text-end">Acciones</th>
+              </tr>
+            </thead>
+
+            <tbody>
+              {% for u in users %}
+              <tr>
+                <td>{{ u.id }}</td>
+                <td>{{ u.identificacion }}</td>
+                <td>{{ u.username }}</td>
+                <td>{{ u.email }}</td>
+                <td><span class="badge text-bg-secondary">{{ u.role }}</span></td>
+                <td class="text-end">
+                  <a class="btn btn-sm btn-outline-primary" href="{{ url_for('users_edit', user_id=u.id) }}">Editar</a>
+
+                  {# Eliminar con CSRF y bloqueo para el usuario logueado #}
+                  <form class="d-inline delete-user-form"
+                        method="POST" 
+                        action="{{ url_for('users_delete', user_id=u.id) }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    
+                    <!-- campos ocultos para validar el captcha en el backend -->
+                    <input type="hidden" name="cap_a">
+                    <input type="hidden" name="cap_b">
+                    <input type="hidden" name="cap_c">
+                    <input type="hidden" name="cap_op1">
+                    <input type="hidden" name="cap_op2">
+                    <input type="hidden" name="cap_result">
+
+                    {% if u.id == current_user.id %}
+                      <button class="btn btn-sm btn-outline-secondary" type="button" disabled
+                              title="No puedes eliminar tu propio usuario">
+                        Eliminar
+                      </button>
+                    {% else %}
+                      <button type="button"
+                              class="btn btn-sm btn-outline-danger"
+                              onclick="openDeleteUserModal(this, '{{ u.username }}', '{{ u.identificacion }}', '{{ u.role }}')">
+                        Eliminar
+                      </button>
+                    {% endif %}
+                  </form>
+                </td>
+              </tr>
+              {% else %}
+              <tr><td colspan="6" class="text-center py-4 text-muted">Sin resultados.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- Modal confirmación con operación de 3 números para usuarios -->
+<div class="modal fade" id="deleteUserModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">Confirmar eliminación</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+      </div>
+      <div class="modal-body">
+        <div class="alert alert-warning mb-3">
+          <i class="bi bi-exclamation-triangle-fill"></i>
+          <strong>Acción crítica:</strong> Vas a eliminar al usuario <strong id="delete-user-info"></strong>.
+          Esta acción <strong>no se puede deshacer</strong>.
+        </div>
+
+        <p class="mb-3">
+          Para confirmar, resuelve la siguiente operación:
+        </p>
+
+        <!-- Caja bonita para la operación con 3 números -->
+        <div class="text-center mb-3">
+          <div class="small text-muted mb-1">Operación de seguridad</div>
+          <div class="captcha-op d-inline-flex align-items-center justify-content-center">
+            <span id="delete-user-captcha-op"></span>
+            <span class="ms-1">= ?</span>
+          </div>
+        </div>
+
+        <!-- Input centrado -->
+        <div class="d-flex justify-content-center mb-2">
+          <input id="delete-user-captcha-input"
+                 type="number"
+                 class="form-control form-control-sm text-center captcha-input"
+                 placeholder="Escribe el resultado">
+        </div>
+
+        <div id="delete-user-captcha-error" class="text-danger small text-center d-none">
+          Resultado incorrecto. Inténtalo de nuevo.
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
+        <button type="button" class="btn btn-danger btn-sm" onclick="confirmDeleteUserCaptcha()">
+          Sí, eliminar
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<style>
+  .captcha-op {
+    padding: 0.5rem 1.5rem;
+    border-radius: 999px;
+    border: 2px solid #dee2e6;
+    background-color: #f8f9fa;
+    font-size: 1.8rem;
+    font-weight: 600;
+    white-space: nowrap;
+    min-width: 200px;
+    color: #495057;
+  }
+
+  .captcha-input {
+    max-width: 200px;
+    font-size: 1.1rem;
+    font-weight: 500;
+  }
+</style>
+
+<script>
+  let deleteUserForm = null;
+  let userCapA = 0;
+  let userCapB = 0;
+  let userCapC = 0;
+  let userCapOp1 = "+";
+  let userCapOp2 = "+";
+
+  function openDeleteUserModal(button, username, identificacion, role) {
+    deleteUserForm = button.closest('form');
+
+    // Generar tres números aleatorios (1 a 15 para mayor variedad)
+    userCapA = Math.floor(Math.random() * 15) + 1;
+    userCapB = Math.floor(Math.random() * 15) + 1;
+    userCapC = Math.floor(Math.random() * 15) + 1;
+
+    // Elegir aleatoriamente las operaciones
+    const operaciones = ["+", "-", "×"];
+    userCapOp1 = operaciones[Math.floor(Math.random() * operaciones.length)];
+    userCapOp2 = operaciones[Math.floor(Math.random() * operaciones.length)];
+
+    // Asegurar que el resultado sea positivo y razonable
+    let resultado = calcularResultado(userCapA, userCapB, userCapC, userCapOp1, userCapOp2);
+    
+    // Si el resultado es negativo o muy grande, regenerar con operaciones más simples
+    if (resultado < 1 || resultado > 100) {
+      userCapOp1 = "+";
+      userCapOp2 = operaciones[Math.floor(Math.random() * 2)]; // Solo + o -
+      resultado = calcularResultado(userCapA, userCapB, userCapC, userCapOp1, userCapOp2);
+    }
+
+    // Mostrar datos en el modal
+    document.getElementById('delete-user-info').textContent = `${username} (${identificacion}) - ${role}`;
+    document.getElementById('delete-user-captcha-op').textContent = 
+      `${userCapA} ${userCapOp1} ${userCapB} ${userCapOp2} ${userCapC}`;
+    document.getElementById('delete-user-captcha-input').value = '';
+    document.getElementById('delete-user-captcha-error').classList.add('d-none');
+
+    // Mostrar modal
+    const modalEl = document.getElementById('deleteUserModal');
+    const modal = new bootstrap.Modal(modalEl);
+    modal.show();
+
+    // Focus en el input cuando se muestre el modal
+    modalEl.addEventListener('shown.bs.modal', function () {
+      document.getElementById('delete-user-captcha-input').focus();
+    });
+  }
+
+  function calcularResultado(a, b, c, op1, op2) {
+    // Calcular según precedencia (multiplicación primero)
+    let resultado;
+    
+    if (op1 === "×" && op2 !== "×") {
+      // Primera operación es multiplicación
+      resultado = a * b;
+      if (op2 === "+") resultado += c;
+      else if (op2 === "-") resultado -= c;
+    } else if (op2 === "×" && op1 !== "×") {
+      // Segunda operación es multiplicación
+      resultado = b * c;
+      if (op1 === "+") resultado = a + resultado;
+      else if (op1 === "-") resultado = a - resultado;
+    } else {
+      // Sin multiplicación o ambas multiplicaciones (se evalúa izquierda a derecha)
+      if (op1 === "+") resultado = a + b;
+      else if (op1 === "-") resultado = a - b;
+      else if (op1 === "×") resultado = a * b;
+      
+      if (op2 === "+") resultado += c;
+      else if (op2 === "-") resultado -= c;
+      else if (op2 === "×") resultado *= c;
+    }
+    
+    return resultado;
+  }
+
+  function confirmDeleteUserCaptcha() {
+    const inputEl = document.getElementById('delete-user-captcha-input');
+    const errorEl = document.getElementById('delete-user-captcha-error');
+    const valor = parseInt(inputEl.value, 10);
+
+    if (isNaN(valor)) {
+      errorEl.textContent = "Por favor, ingresa un número válido.";
+      errorEl.classList.remove('d-none');
+      inputEl.focus();
+      return;
+    }
+
+    // Evaluar resultado esperado
+    const esperado = calcularResultado(userCapA, userCapB, userCapC, userCapOp1, userCapOp2);
+
+    if (valor === esperado) {
+      if (deleteUserForm) {
+        // Llenar los campos ocultos del formulario
+        deleteUserForm.querySelector('input[name="cap_a"]').value = userCapA;
+        deleteUserForm.querySelector('input[name="cap_b"]').value = userCapB;
+        deleteUserForm.querySelector('input[name="cap_c"]').value = userCapC;
+        deleteUserForm.querySelector('input[name="cap_op1"]').value = userCapOp1;
+        deleteUserForm.querySelector('input[name="cap_op2"]').value = userCapOp2;
+        deleteUserForm.querySelector('input[name="cap_result"]').value = valor;
+
+        deleteUserForm.submit();
+        deleteUserForm = null;
+      }
+      const modalEl = document.getElementById('deleteUserModal');
+      const modal = bootstrap.Modal.getInstance(modalEl);
+      if (modal) modal.hide();
+    } else {
+      errorEl.textContent = "Resultado incorrecto. Inténtalo de nuevo.";
+      errorEl.classList.remove('d-none');
+      inputEl.focus();
+      
+      // Regenerar nueva operación después de un error
+      setTimeout(() => {
+        if (deleteUserForm) {
+          const button = deleteUserForm.querySelector('button[type="button"]');
+          const userInfo = document.getElementById('delete-user-info').textContent;
+          const match = userInfo.match(/(.+) \((.+)\) - (.+)/);
+          if (match) {
+            openDeleteUserModal(button, match[1], match[2], match[3]);
+          }
+        }
+      }, 1000);
+    }
+  }
+
+  // Permitir enviar con Enter
+  document.addEventListener('DOMContentLoaded', function() {
+    const modalEl = document.getElementById('deleteUserModal');
+    if (modalEl) {
+      modalEl.addEventListener('keypress', function(e) {
+        if (e.key === 'Enter') {
+          confirmDeleteUserCaptcha();
+        }
+      });
+    }
+  });
+</script>
+{% endblock %}

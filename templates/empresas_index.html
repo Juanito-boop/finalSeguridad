@@ -1,0 +1,303 @@
+{% extends "base.html" %}
+{% block title %}Empresas externas{% endblock %}
+
+{% block content %}
+{% set is_admin = (current_user.role == 'admin') %}
+
+<div class="row justify-content-center">
+  <div class="col-lg-10">
+    <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+      <div class="d-flex align-items-center gap-2">
+        <h3 class="m-0">Empresas externas</h3>
+        {% if not is_admin %}
+          <span class="badge text-bg-secondary">Solo lectura</span>
+        {% endif %}
+      </div>
+
+      <form class="d-flex gap-2" method="get" action="{{ url_for('empresas_index') }}">
+        <input class="form-control" name="q" value="{{ q or '' }}"
+               placeholder="Buscar por identificación o nombre…">
+        <div class="btn-group">
+          <button class="btn btn-outline-primary" type="submit">Buscar</button>
+          <a class="btn btn-outline-danger" href="{{ url_for('empresas_index') }}">Limpiar</a>
+        </div>
+      </form>
+
+      {% if is_admin %}
+        <a href="{{ url_for('empresas_create') }}" class="btn btn-primary btn-sm">
+          Nueva empresa
+        </a>
+      {% endif %}
+    </div>
+
+    <div class="card shadow-sm">
+      <div class="card-body p-0">
+        <div class="table-responsive">
+          <table class="table table-striped align-middle m-0">
+            <thead class="table-light">
+              <tr>
+                <th>#</th>
+                <th>Identificación</th>
+                <th>Nombre / razón social</th>
+                <th class="text-end">
+                  {% if is_admin %}Acciones{% endif %}
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for e in empresas %}
+              <tr>
+                <td>{{ e.id }}</td>
+                <td><code class="small">{{ e.identificacion }}</code></td>
+                <td>{{ e.nombre }}</td>
+                <td class="text-end">
+                  {% if is_admin %}
+                    <a class="btn btn-sm btn-outline-primary"
+                       href="{{ url_for('empresas_edit', empresa_id=e.id) }}">
+                      Editar
+                    </a>
+
+                    <form class="d-inline delete-empresa-form"
+                          method="POST"
+                          action="{{ url_for('empresas_delete', empresa_id=e.id) }}">
+                      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+                      <!-- campos ocultos para validar el captcha en el backend -->
+                      <input type="hidden" name="cap_a">
+                      <input type="hidden" name="cap_b">
+                      <input type="hidden" name="cap_c">
+                      <input type="hidden" name="cap_op1">
+                      <input type="hidden" name="cap_op2">
+                      <input type="hidden" name="cap_result">
+
+                      <button type="button"
+                              class="btn btn-sm btn-outline-danger"
+                              onclick="openDeleteEmpresaModal(this, '{{ e.nombre }}', '{{ e.identificacion }}')">
+                        Eliminar
+                      </button>
+                    </form>
+                  {% endif %}
+                </td>
+              </tr>
+              {% else %}
+              <tr>
+                <td colspan="{{ 4 if is_admin else 3 }}"
+                    class="text-center py-4 text-muted">
+                  Sin empresas registradas.
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- Modal confirmación con operación de 3 números para empresas -->
+<div class="modal fade" id="deleteEmpresaModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">Confirmar eliminación</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+      </div>
+      <div class="modal-body">
+        <p class="mb-3">
+          Vas a eliminar la empresa <strong id="delete-empresa-nombre"></strong>.
+          Esta acción <strong>no se puede deshacer</strong>.
+        </p>
+
+        <p class="mb-3">
+          Para confirmar, resuelve la siguiente operación:
+        </p>
+
+        <!-- Caja bonita para la operación con 3 números -->
+        <div class="text-center mb-3">
+          <div class="small text-muted mb-1">Operación de seguridad</div>
+          <div class="captcha-op d-inline-flex align-items-center justify-content-center">
+            <span id="delete-empresa-captcha-op"></span>
+            <span class="ms-1">= ?</span>
+          </div>
+        </div>
+
+        <!-- Input centrado -->
+        <div class="d-flex justify-content-center mb-2">
+          <input id="delete-empresa-captcha-input"
+                 type="number"
+                 class="form-control form-control-sm text-center captcha-input"
+                 placeholder="Escribe el resultado">
+        </div>
+
+        <div id="delete-empresa-captcha-error" class="text-danger small text-center d-none">
+          Resultado incorrecto. Inténtalo de nuevo.
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
+        <button type="button" class="btn btn-danger btn-sm" onclick="confirmDeleteEmpresaCaptcha()">
+          Sí, eliminar
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<style>
+  .captcha-op {
+    padding: 0.5rem 1.5rem;
+    border-radius: 999px;
+    border: 2px solid #dee2e6;
+    background-color: #f8f9fa;
+    font-size: 1.8rem;
+    font-weight: 600;
+    white-space: nowrap;
+    min-width: 200px;
+    color: #495057;
+  }
+
+  .captcha-input {
+    max-width: 200px;
+    font-size: 1.1rem;
+    font-weight: 500;
+  }
+</style>
+
+<script>
+  let deleteEmpresaForm = null;
+  let empresaCapA = 0;
+  let empresaCapB = 0;
+  let empresaCapC = 0;
+  let empresaCapOp1 = "+";
+  let empresaCapOp2 = "+";
+
+  function openDeleteEmpresaModal(button, nombre, identificacion) {
+    deleteEmpresaForm = button.closest('form');
+
+    // Generar tres números aleatorios (1 a 15 para mayor variedad)
+    empresaCapA = Math.floor(Math.random() * 15) + 1;
+    empresaCapB = Math.floor(Math.random() * 15) + 1;
+    empresaCapC = Math.floor(Math.random() * 15) + 1;
+
+    // Elegir aleatoriamente las operaciones
+    const operaciones = ["+", "-", "×"];
+    empresaCapOp1 = operaciones[Math.floor(Math.random() * operaciones.length)];
+    empresaCapOp2 = operaciones[Math.floor(Math.random() * operaciones.length)];
+
+    // Asegurar que el resultado sea positivo y razonable
+    let resultado = calcularResultado(empresaCapA, empresaCapB, empresaCapC, empresaCapOp1, empresaCapOp2);
+    
+    // Si el resultado es negativo o muy grande, regenerar con operaciones más simples
+    if (resultado < 1 || resultado > 100) {
+      empresaCapOp1 = "+";
+      empresaCapOp2 = operaciones[Math.floor(Math.random() * 2)]; // Solo + o -
+      resultado = calcularResultado(empresaCapA, empresaCapB, empresaCapC, empresaCapOp1, empresaCapOp2);
+    }
+
+    // Mostrar datos en el modal
+    document.getElementById('delete-empresa-nombre').textContent = `${nombre} (${identificacion})`;
+    document.getElementById('delete-empresa-captcha-op').textContent = 
+      `${empresaCapA} ${empresaCapOp1} ${empresaCapB} ${empresaCapOp2} ${empresaCapC}`;
+    document.getElementById('delete-empresa-captcha-input').value = '';
+    document.getElementById('delete-empresa-captcha-error').classList.add('d-none');
+
+    // Mostrar modal
+    const modalEl = document.getElementById('deleteEmpresaModal');
+    const modal = new bootstrap.Modal(modalEl);
+    modal.show();
+  }
+
+  function calcularResultado(a, b, c, op1, op2) {
+    // Calcular según precedencia (multiplicación primero)
+    let resultado;
+    
+    if (op1 === "×" && op2 !== "×") {
+      // Primera operación es multiplicación
+      resultado = a * b;
+      if (op2 === "+") resultado += c;
+      else if (op2 === "-") resultado -= c;
+    } else if (op2 === "×" && op1 !== "×") {
+      // Segunda operación es multiplicación
+      resultado = b * c;
+      if (op1 === "+") resultado = a + resultado;
+      else if (op1 === "-") resultado = a - resultado;
+    } else {
+      // Sin multiplicación o ambas multiplicaciones (se evalúa izquierda a derecha)
+      if (op1 === "+") resultado = a + b;
+      else if (op1 === "-") resultado = a - b;
+      else if (op1 === "×") resultado = a * b;
+      
+      if (op2 === "+") resultado += c;
+      else if (op2 === "-") resultado -= c;
+      else if (op2 === "×") resultado *= c;
+    }
+    
+    return resultado;
+  }
+
+  function confirmDeleteEmpresaCaptcha() {
+    const inputEl = document.getElementById('delete-empresa-captcha-input');
+    const errorEl = document.getElementById('delete-empresa-captcha-error');
+    const valor = parseInt(inputEl.value, 10);
+
+    if (isNaN(valor)) {
+      errorEl.textContent = "Por favor, ingresa un número válido.";
+      errorEl.classList.remove('d-none');
+      inputEl.focus();
+      return;
+    }
+
+    // Evaluar resultado esperado
+    const esperado = calcularResultado(empresaCapA, empresaCapB, empresaCapC, empresaCapOp1, empresaCapOp2);
+
+    if (valor === esperado) {
+      if (deleteEmpresaForm) {
+        // Llenar los campos ocultos del formulario
+        deleteEmpresaForm.querySelector('input[name="cap_a"]').value = empresaCapA;
+        deleteEmpresaForm.querySelector('input[name="cap_b"]').value = empresaCapB;
+        deleteEmpresaForm.querySelector('input[name="cap_c"]').value = empresaCapC;
+        deleteEmpresaForm.querySelector('input[name="cap_op1"]').value = empresaCapOp1;
+        deleteEmpresaForm.querySelector('input[name="cap_op2"]').value = empresaCapOp2;
+        deleteEmpresaForm.querySelector('input[name="cap_result"]').value = valor;
+
+        deleteEmpresaForm.submit();
+        deleteEmpresaForm = null;
+      }
+      const modalEl = document.getElementById('deleteEmpresaModal');
+      const modal = bootstrap.Modal.getInstance(modalEl);
+      if (modal) modal.hide();
+    } else {
+      errorEl.textContent = "Resultado incorrecto. Inténtalo de nuevo.";
+      errorEl.classList.remove('d-none');
+      inputEl.focus();
+      
+      // Regenerar nueva operación después de un error
+      setTimeout(() => {
+        if (deleteEmpresaForm) {
+          const button = deleteEmpresaForm.querySelector('button[type="button"]');
+          const nombre = document.getElementById('delete-empresa-nombre').textContent;
+          const match = nombre.match(/(.+) \((.+)\)/);
+          if (match) {
+            openDeleteEmpresaModal(button, match[1], match[2]);
+          }
+        }
+      }, 1000);
+    }
+  }
+
+  // Permitir enviar con Enter
+  document.addEventListener('DOMContentLoaded', function() {
+    const modalEl = document.getElementById('deleteEmpresaModal');
+    if (modalEl) {
+      modalEl.addEventListener('keypress', function(e) {
+        if (e.key === 'Enter') {
+          confirmDeleteEmpresaCaptcha();
+        }
+      });
+    }
+  });
+</script>
+{% endblock %}

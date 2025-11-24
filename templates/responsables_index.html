@@ -1,0 +1,397 @@
+{% extends "base.html" %}
+{% block title %}Responsables de entrega{% endblock %}
+
+{% block content %}
+{% set is_admin = (current_user.role == 'admin') %}
+
+<div class="row justify-content-center">
+  <div class="col-lg-11">
+    <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+      <div class="d-flex align-items-center gap-2">
+        <h3 class="m-0">Responsables de entrega</h3>
+        {% if not is_admin %}
+          <span class="badge text-bg-secondary">Solo lectura</span>
+        {% endif %}
+      </div>
+
+      <form class="d-flex gap-2" method="get" action="{{ url_for('responsables_index') }}">
+        <input class="form-control" name="q" value="{{ q or '' }}"
+               placeholder="Buscar por ID, nombre, correo o empresa…">
+        <div class="btn-group">
+          <button class="btn btn-outline-primary" type="submit">Buscar</button>
+          <a class="btn btn-outline-danger" href="{{ url_for('responsables_index') }}">Limpiar</a>
+        </div>
+      </form>
+
+      {% if is_admin %}
+        <a class="btn btn-primary" href="{{ url_for('responsables_create') }}">
+          Nuevo responsable
+        </a>
+      {% endif %}
+    </div>
+
+    <div class="card shadow-sm">
+      <div class="card-body p-0">
+        <div class="table-responsive">
+          <table class="table table-striped align-middle m-0">
+            <thead class="table-light">
+              <tr>
+                <th>#</th>
+                <th>ID responsable</th>
+                <th>Nombre</th>
+                <th>Correo</th>
+                <th>Empresa</th>
+                <th class="text-end">
+                  {% if is_admin %}Acciones{% endif %}
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for r in responsables %}
+              <tr>
+                <td>{{ r.id }}</td>
+                <td><code class="small">{{ r.id_responsable }}</code></td>
+                <td>{{ r.nombre_responsable }}</td>
+                <td>
+                  {% if r.correo_responsable %}
+                    <a href="mailto:{{ r.correo_responsable }}">{{ r.correo_responsable }}</a>
+                  {% else %}
+                    —
+                  {% endif %}
+                </td>
+                <td>
+                  {% if r.empresa %}
+                    {{ r.empresa.identificacion }} — {{ r.empresa.nombre }}
+                  {% else %}
+                    —
+                  {% endif %}
+                </td>
+                <td class="text-end">
+                  {% if is_admin %}
+                    <a class="btn btn-sm btn-outline-primary"
+                       href="{{ url_for('responsables_edit', resp_id=r.id) }}">
+                      Editar
+                    </a>
+
+                    <form class="d-inline delete-responsable-form"
+                          method="POST"
+                          action="{{ url_for('responsables_delete', resp_id=r.id) }}">
+                      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+                      <!-- campos ocultos para validar el captcha en el backend -->
+                      <input type="hidden" name="color_captcha">
+                      <input type="hidden" name="color_answer">
+
+                      <button type="button"
+                              class="btn btn-sm btn-outline-danger"
+                              onclick="openDeleteResponsableModal(this, '{{ r.nombre_responsable }}', '{{ r.id_responsable }}', '{{ r.empresa.nombre if r.empresa else "Sin empresa" }}')">
+                        Eliminar
+                      </button>
+                    </form>
+                  {% endif %}
+                </td>
+              </tr>
+              {% else %}
+              <tr>
+                <td colspan="{{ 6 if is_admin else 5 }}"
+                    class="text-center py-4 text-muted">
+                  Sin responsables registrados.
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- Modal confirmación con captcha de colores para responsables -->
+<div class="modal fade" id="deleteResponsableModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">Confirmar eliminación</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+      </div>
+      <div class="modal-body">
+        <div class="alert alert-warning mb-3">
+          <i class="bi bi-exclamation-triangle-fill"></i>
+          <strong>Acción crítica:</strong> Vas a eliminar al responsable <strong id="delete-responsable-info"></strong>.
+          Esta acción <strong>no se puede deshacer</strong>.
+        </div>
+
+        <p class="mb-3">
+          Para confirmar, identifica el color solicitado:
+        </p>
+
+        <!-- Captcha de colores -->
+        <div class="color-captcha-container text-center mb-3 p-4 border rounded bg-light">
+          <div class="small text-muted mb-2">Verificación visual de seguridad</div>
+          
+          <!-- Instrucción -->
+          <div id="color-instruction" class="fw-bold mb-3 fs-5"></div>
+          
+          <!-- Bolitas de colores -->
+          <div class="color-balls-container d-flex justify-content-center gap-3 mb-3">
+            <div class="color-ball" data-color=""></div>
+            <div class="color-ball" data-color=""></div>
+            <div class="color-ball" data-color=""></div>
+          </div>
+          
+          <!-- Opciones de respuesta -->
+          <div class="color-options-container d-flex justify-content-center gap-2 flex-wrap">
+            <button type="button" class="btn btn-color-option" data-color="rojo">Rojo</button>
+            <button type="button" class="btn btn-color-option" data-color="azul">Azul</button>
+            <button type="button" class="btn btn-color-option" data-color="verde">Verde</button>
+            <button type="button" class="btn btn-color-option" data-color="amarillo">Amarillo</button>
+            <button type="button" class="btn btn-color-option" data-color="naranja">Naranja</button>
+            <button type="button" class="btn btn-color-option" data-color="morado">Morado</button>
+          </div>
+          
+          <button type="button" class="btn btn-sm btn-outline-secondary mt-3" onclick="generateNewColorCaptcha()">
+            <i class="bi bi-arrow-clockwise"></i> Generar nuevos colores
+          </button>
+        </div>
+
+        <div id="color-captcha-error" class="text-danger small text-center d-none">
+          <i class="bi bi-x-circle-fill"></i> Color incorrecto. Inténtalo de nuevo.
+        </div>
+
+        <div id="color-captcha-success" class="text-success small text-center d-none">
+          <i class="bi bi-check-circle-fill"></i> ¡Correcto! Color verificado.
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
+        <button type="button" class="btn btn-danger" id="confirm-delete-btn" disabled onclick="confirmDeleteResponsable()">
+          <i class="bi bi-person-x-fill"></i> Sí, eliminar responsable
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<style>
+  .color-captcha-container {
+    border: 2px solid #e9ecef;
+    border-radius: 10px;
+    background: linear-gradient(135deg, #f8f9fa 0%, #e9ecef 100%);
+  }
+  
+  .color-ball {
+    width: 60px;
+    height: 60px;
+    border-radius: 50%;
+    border: 3px solid #fff;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+    transition: transform 0.3s ease, box-shadow 0.3s ease;
+    cursor: pointer;
+  }
+  
+  .color-ball:hover {
+    transform: scale(1.1);
+    box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+  }
+  
+  .color-ball.selected {
+    border-color: #0d6efd;
+    box-shadow: 0 4px 12px rgba(13, 110, 253, 0.5);
+  }
+  
+  .btn-color-option {
+    min-width: 80px;
+    border: 2px solid #dee2e6;
+    background-color: white;
+    color: #495057;
+    font-weight: 500;
+    transition: all 0.3s ease;
+  }
+  
+  .btn-color-option:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+  }
+  
+  .btn-color-option.selected {
+    border-color: #0d6efd;
+    background-color: #0d6efd;
+    color: white;
+  }
+  
+  /* Colores específicos */
+  .color-rojo { background: linear-gradient(135deg, #dc3545, #c82333); }
+  .color-azul { background: linear-gradient(135deg, #0d6efd, #0254d4); }
+  .color-verde { background: linear-gradient(135deg, #198754, #13653f); }
+  .color-amarillo { background: linear-gradient(135deg, #ffc107, #e0a800); }
+  .color-naranja { background: linear-gradient(135deg, #fd7e14, #e56507); }
+  .color-morado { background: linear-gradient(135deg, #6f42c1, #5a32a3); }
+</style>
+
+<script>
+  let deleteResponsableForm = null;
+  let currentColorCaptcha = null;
+  let selectedColor = null;
+
+  // Colores disponibles
+  const availableColors = ['rojo', 'azul', 'verde', 'amarillo', 'naranja', 'morado'];
+  const colorNames = {
+    rojo: 'Rojo',
+    azul: 'Azul', 
+    verde: 'Verde',
+    amarillo: 'Amarillo',
+    naranja: 'Naranja',
+    morado: 'Morado'
+  };
+
+  function openDeleteResponsableModal(button, nombre, idResponsable, empresa) {
+    deleteResponsableForm = button.closest('form');
+    
+    // Mostrar información del responsable
+    document.getElementById('delete-responsable-info').textContent = 
+      `${nombre} (ID: ${idResponsable}) - ${empresa}`;
+
+    // Generar primer captcha de colores
+    generateNewColorCaptcha();
+
+    // Mostrar modal
+    const modalEl = document.getElementById('deleteResponsableModal');
+    const modal = new bootstrap.Modal(modalEl);
+    modal.show();
+
+    // Configurar eventos después de que el modal se muestre
+    setTimeout(() => {
+      setupColorCaptchaEvents();
+    }, 100);
+  }
+
+  function setupColorCaptchaEvents() {
+    // Configurar eventos para las bolitas de colores
+    document.querySelectorAll('.color-ball').forEach(ball => {
+      ball.addEventListener('click', function() {
+        const color = this.getAttribute('data-color');
+        selectColor(color, this);
+      });
+    });
+
+    // Configurar eventos para los botones de colores
+    document.querySelectorAll('.btn-color-option').forEach(btn => {
+      btn.addEventListener('click', function() {
+        const color = this.getAttribute('data-color');
+        // Encontrar la bolita correspondiente y seleccionarla
+        const correspondingBall = document.querySelector(`.color-ball[data-color="${color}"]`);
+        if (correspondingBall) {
+          selectColor(color, correspondingBall);
+        }
+      });
+    });
+  }
+
+  function generateNewColorCaptcha() {
+    // Resetear selección
+    selectedColor = null;
+    document.getElementById('confirm-delete-btn').disabled = true;
+    document.getElementById('color-captcha-error').classList.add('d-none');
+    document.getElementById('color-captcha-success').classList.add('d-none');
+    
+    // Remover clases seleccionadas
+    document.querySelectorAll('.btn-color-option').forEach(btn => {
+      btn.classList.remove('selected');
+    });
+    document.querySelectorAll('.color-ball').forEach(ball => {
+      ball.classList.remove('selected');
+    });
+
+    // Mezclar colores aleatoriamente
+    const shuffledColors = [...availableColors].sort(() => Math.random() - 0.5);
+    const selectedColors = shuffledColors.slice(0, 3);
+    
+    // Elegir un color objetivo aleatorio
+    const targetColor = selectedColors[Math.floor(Math.random() * selectedColors.length)];
+    
+    // Generar instrucción
+    const instructions = [
+      `Selecciona la bolita de color <strong>${colorNames[targetColor]}</strong>`,
+      `¿Cuál de estas bolitas es de color <strong>${colorNames[targetColor]}</strong>?`,
+      `Identifica el círculo de color <strong>${colorNames[targetColor]}</strong>`
+    ];
+    const instruction = instructions[Math.floor(Math.random() * instructions.length)];
+    
+    // Actualizar UI
+    document.getElementById('color-instruction').innerHTML = instruction;
+    
+    const colorBalls = document.querySelectorAll('.color-ball');
+    colorBalls.forEach((ball, index) => {
+      const color = selectedColors[index];
+      ball.className = `color-ball color-${color}`;
+      ball.setAttribute('data-color', color);
+    });
+
+    // Guardar datos del captcha
+    currentColorCaptcha = {
+      targetColor: targetColor,
+      colors: selectedColors
+    };
+  }
+
+  function selectColor(color, element) {
+    selectedColor = color;
+    
+    // Remover selección anterior
+    document.querySelectorAll('.btn-color-option').forEach(btn => {
+      btn.classList.remove('selected');
+    });
+    document.querySelectorAll('.color-ball').forEach(ball => {
+      ball.classList.remove('selected');
+    });
+    
+    // Resaltar selección actual
+    if (element) {
+      element.classList.add('selected');
+    }
+    
+    // También seleccionar el botón correspondiente
+    const correspondingBtn = document.querySelector(`.btn-color-option[data-color="${color}"]`);
+    if (correspondingBtn) {
+      correspondingBtn.classList.add('selected');
+    }
+    
+    // Verificar si es correcto
+    const isCorrect = color === currentColorCaptcha.targetColor;
+    
+    if (isCorrect) {
+      document.getElementById('color-captcha-error').classList.add('d-none');
+      document.getElementById('color-captcha-success').classList.remove('d-none');
+      document.getElementById('confirm-delete-btn').disabled = false;
+    } else {
+      document.getElementById('color-captcha-error').classList.remove('d-none');
+      document.getElementById('color-captcha-success').classList.add('d-none');
+      document.getElementById('confirm-delete-btn').disabled = true;
+    }
+  }
+
+  function confirmDeleteResponsable() {
+    if (!selectedColor || selectedColor !== currentColorCaptcha.targetColor) {
+      document.getElementById('color-captcha-error').classList.remove('d-none');
+      return;
+    }
+
+    if (deleteResponsableForm) {
+      // Llenar los campos ocultos del formulario
+      deleteResponsableForm.querySelector('input[name="color_captcha"]').value = 
+        JSON.stringify(currentColorCaptcha);
+      deleteResponsableForm.querySelector('input[name="color_answer"]').value = selectedColor;
+
+      deleteResponsableForm.submit();
+      deleteResponsableForm = null;
+    }
+    
+    const modalEl = document.getElementById('deleteResponsableModal');
+    const modal = bootstrap.Modal.getInstance(modalEl);
+    if (modal) modal.hide();
+  }
+</script>
+{% endblock %}
